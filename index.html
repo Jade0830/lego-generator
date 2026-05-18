@@ -1,0 +1,1476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>乐高积木形象生成器</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.2.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/face-landmarks-detection@1.0.5"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: #333;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            padding: 30px 0;
+            color: white;
+        }
+
+        header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 300px 1fr 300px;
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .panel {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+        }
+
+        .panel h2 {
+            font-size: 1.3rem;
+            margin-bottom: 20px;
+            color: #667eea;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+
+        /* 上传区域 */
+        .upload-area {
+            border: 3px dashed #667eea;
+            border-radius: 12px;
+            padding: 30px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: #f8f9ff;
+        }
+
+        .upload-area:hover {
+            background: #eef0ff;
+            border-color: #764ba2;
+        }
+
+        .upload-area.dragover {
+            background: #e0e4ff;
+            border-color: #764ba2;
+        }
+
+        .upload-icon {
+            font-size: 48px;
+            margin-bottom: 10px;
+        }
+
+        .upload-text {
+            color: #666;
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        .preview-container {
+            margin-top: 15px;
+            text-align: center;
+        }
+
+        .preview-container img {
+            max-width: 100%;
+            max-height: 200px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+
+        /* 颜色选择器 */
+        .color-section {
+            margin-bottom: 25px;
+        }
+
+        .color-section h3 {
+            font-size: 1rem;
+            margin-bottom: 12px;
+            color: #555;
+        }
+
+        .color-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px;
+        }
+
+        .color-option {
+            width: 100%;
+            aspect-ratio: 1;
+            border-radius: 8px;
+            cursor: pointer;
+            border: 3px solid transparent;
+            transition: all 0.2s;
+        }
+
+        .color-option:hover {
+            transform: scale(1.1);
+        }
+
+        .color-option.selected {
+            border-color: #333;
+            box-shadow: 0 0 0 2px white, 0 0 0 4px #667eea;
+        }
+
+        /* 装饰选择 */
+        .decoration-section {
+            margin-bottom: 25px;
+        }
+
+        .decoration-section h3 {
+            font-size: 1rem;
+            margin-bottom: 12px;
+            color: #555;
+        }
+
+        .decoration-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+
+        .decoration-item {
+            padding: 12px 8px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.2s;
+            background: #fafafa;
+        }
+
+        .decoration-item:hover {
+            border-color: #667eea;
+            background: #f0f2ff;
+        }
+
+        .decoration-item.selected {
+            border-color: #667eea;
+            background: #e8ebff;
+        }
+
+        .decoration-icon {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+
+        .decoration-name {
+            font-size: 0.75rem;
+            color: #666;
+        }
+
+        /* 3D展示区域 */
+        .viewer-panel {
+            min-height: 500px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #canvas-container {
+            flex: 1;
+            background: linear-gradient(180deg, #e8f4f8 0%, #d0e8f0 100%);
+            border-radius: 12px;
+            overflow: hidden;
+            position: relative;
+            min-height: 400px;
+        }
+
+        .viewer-info {
+            text-align: center;
+            padding: 15px;
+            color: #666;
+            font-size: 0.9rem;
+        }
+
+        /* 控制按钮 */
+        .control-buttons {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: #f0f0f0;
+            color: #333;
+        }
+
+        .btn-secondary:hover {
+            background: #e0e0e0;
+        }
+
+        .btn-export {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+
+        .btn-export:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(17, 153, 142, 0.4);
+        }
+
+        /* 状态提示 */
+        .status-bar {
+            margin-top: 15px;
+            padding: 10px;
+            border-radius: 8px;
+            text-align: center;
+            font-size: 0.9rem;
+        }
+
+        .status-loading {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .status-success {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status-error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 1200px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+            
+            .panel {
+                max-width: 600px;
+                margin: 0 auto;
+            }
+        }
+
+        /* 加载动画 */
+        .loading-spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: white;
+            animation: spin 1s ease-in-out infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* 旋转提示 */
+        .rotation-hint {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🧱 乐高积木形象生成器</h1>
+            <p>上传照片，创建专属的3D乐高积木形象，支持导出3D打印</p>
+        </header>
+
+        <div class="main-content">
+            <!-- 左侧面板 - 上传和颜色 -->
+            <div class="panel left-panel">
+                <h2>📷 照片上传</h2>
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">📤</div>
+                    <div class="upload-text">
+                        点击或拖拽上传图片<br>
+                        <small>支持 JPG、PNG 格式</small>
+                    </div>
+                    <input type="file" id="fileInput" accept="image/*">
+                </div>
+                <div class="preview-container" id="previewContainer"></div>
+
+                <div class="status-bar" id="statusBar" style="display: none;"></div>
+
+                <h2 style="margin-top: 25px;">🎨 颜色设置</h2>
+                
+                <div class="color-section">
+                    <h3>肤色</h3>
+                    <div class="color-grid" id="skinColors"></div>
+                </div>
+
+                <div class="color-section">
+                    <h3>上衣颜色</h3>
+                    <div class="color-grid" id="shirtColors"></div>
+                </div>
+
+                <div class="color-section">
+                    <h3>裤子颜色</h3>
+                    <div class="color-grid" id="pantsColors"></div>
+                </div>
+            </div>
+
+            <!-- 中间 - 3D展示 -->
+            <div class="panel viewer-panel">
+                <h2>🎮 3D 预览</h2>
+                <div id="canvas-container">
+                    <div class="rotation-hint">🖱️ 拖拽旋转 | 滚轮缩放</div>
+                </div>
+                <div class="viewer-info">
+                    使用鼠标拖拽可360°查看积木形象
+                </div>
+                <div class="control-buttons">
+                    <button class="btn btn-secondary" onclick="resetRotation()">🔄 重置视角</button>
+                    <button class="btn btn-primary" onclick="randomize()">🎲 随机生成</button>
+                </div>
+                <div class="control-buttons" style="margin-top: 10px;">
+                    <button class="btn btn-export" onclick="exportSTL()">📥 导出STL (3D打印)</button>
+                </div>
+            </div>
+
+            <!-- 右侧面板 - 装饰选择 -->
+            <div class="panel right-panel">
+                <h2>👒 装饰选择</h2>
+                
+                <div class="decoration-section">
+                    <h3>发型</h3>
+                    <div class="decoration-grid" id="hairStyles"></div>
+                </div>
+
+                <div class="decoration-section">
+                    <h3>眼镜</h3>
+                    <div class="decoration-grid" id="glassesStyles"></div>
+                </div>
+
+                <div class="decoration-section">
+                    <h3>帽子</h3>
+                    <div class="decoration-grid" id="hatStyles"></div>
+                </div>
+
+                <div class="decoration-section">
+                    <h3>配饰</h3>
+                    <div class="decoration-grid" id="accessoryStyles"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 全局变量 ====================
+        let scene, camera, renderer, controls;
+        let legoFigure = {};
+        let currentColors = {
+            skin: '#ffdbac',
+            shirt: '#e74c3c',
+            pants: '#3498db'
+        };
+        let currentDecorations = {
+            hair: null,
+            glasses: null,
+            hat: null,
+            accessory: null
+        };
+
+        // 颜色配置
+        const colors = {
+            skin: [
+                '#ffdbac', '#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#5c3317',
+                '#ffe4c4', '#deb887', '#d2a679', '#bf9a72', '#a67b5b', '#8b6c5c'
+            ],
+            shirt: [
+                '#e74c3c', '#e91e63', '#9b59b6', '#3498db', '#1abc9c', '#2ecc71',
+                '#f1c40f', '#f39c12', '#e67e22', '#95a5a6', '#34495e', '#ffffff',
+                '#000000', '#ff6b6b', '#4ecdc4', '#45b7d1', '#96ceb4', '#ffeaa7'
+            ],
+            pants: [
+                '#2c3e50', '#34495e', '#1a1a2e', '#16213e', '#0f3460', '#533483',
+                '#3498db', '#2980b9', '#1abc9c', '#16a085', '#27ae60', '#229954',
+                '#e74c3c', '#c0392b', '#8e44ad', '#9b59b6', '#f39c12', '#d35400'
+            ]
+        };
+
+        // 装饰配置
+        const decorations = {
+            hair: [
+                { id: null, name: '无', icon: '❌' },
+                { id: 'short', name: '短发', icon: '💇' },
+                { id: 'long', name: '长发', icon: '👱' },
+                { id: 'curly', name: '卷发', icon: '🦱' },
+                { id: 'spiky', name: '刺头', icon: '🦔' },
+                { id: 'bald', name: '光头', icon: '👨‍🦲' }
+            ],
+            glasses: [
+                { id: null, name: '无', icon: '❌' },
+                { id: 'round', name: '圆框', icon: '👓' },
+                { id: 'square', name: '方框', icon: '🕶️' },
+                { id: 'aviator', name: '飞行员', icon: '🥽' },
+                { id: 'cyber', name: '科技', icon: '🤖' }
+            ],
+            hat: [
+                { id: null, name: '无', icon: '❌' },
+                { id: 'cap', name: '棒球帽', icon: '🧢' },
+                { id: 'tophat', name: '礼帽', icon: '🎩' },
+                { id: 'crown', name: '皇冠', icon: '👑' },
+                { id: 'helmet', name: '头盔', icon: '⛑️' }
+            ],
+            accessory: [
+                { id: null, name: '无', icon: '❌' },
+                { id: 'necklace', name: '项链', icon: '📿' },
+                { id: 'tie', name: '领带', icon: '👔' },
+                { id: 'scarf', name: '围巾', icon: '🧣' },
+                { id: 'backpack', name: '背包', icon: '🎒' }
+            ]
+        };
+
+        // ==================== 初始化 ====================
+        function init() {
+            initThreeJS();
+            initColorPickers();
+            initDecorationPickers();
+            initUploadArea();
+            createLegoFigure();
+        }
+
+        // 初始化Three.js
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight || 400;
+
+            // 场景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xe8f4f8);
+
+            // 相机
+            camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+            camera.position.set(0, 5, 15);
+
+            // 渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(width, height);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // 控制器
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 8;
+            controls.maxDistance = 30;
+            controls.maxPolarAngle = Math.PI / 1.5;
+
+            // 灯光
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(10, 20, 10);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+
+            const backLight = new THREE.DirectionalLight(0xffffff, 0.3);
+            backLight.position.set(-10, 10, -10);
+            scene.add(backLight);
+
+            // 地面
+            const groundGeometry = new THREE.CircleGeometry(10, 64);
+            const groundMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0xcccccc,
+                roughness: 0.8
+            });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.y = -0.01;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // 窗口大小变化
+            window.addEventListener('resize', onWindowResize);
+
+            // 开始渲染循环
+            animate();
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight || 400;
+
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // ==================== 乐高积木创建 ====================
+        function createLegoFigure() {
+            // 清除现有模型
+            Object.values(legoFigure).forEach(part => {
+                if (part && part.parent === scene) {
+                    scene.remove(part);
+                }
+            });
+            legoFigure = {};
+
+            // 创建乐高风格的人物
+            const figureGroup = new THREE.Group();
+
+            // 头部 - 带有乐高凸点
+            const headGroup = createLegoHead();
+            headGroup.position.y = 4.5;
+            figureGroup.add(headGroup);
+            legoFigure.head = headGroup;
+
+            // 身体
+            const torso = createLegoTorso();
+            torso.position.y = 2.5;
+            figureGroup.add(torso);
+            legoFigure.torso = torso;
+
+            // 手臂
+            const leftArm = createLegoArm();
+            leftArm.position.set(-1.5, 3.2, 0);
+            leftArm.rotation.z = 0.3;
+            figureGroup.add(leftArm);
+            legoFigure.leftArm = leftArm;
+
+            const rightArm = createLegoArm();
+            rightArm.position.set(1.5, 3.2, 0);
+            rightArm.rotation.z = -0.3;
+            figureGroup.add(rightArm);
+            legoFigure.rightArm = rightArm;
+
+            // 腿部
+            const leftLeg = createLegoLeg();
+            leftLeg.position.set(-0.5, 0.8, 0);
+            figureGroup.add(leftLeg);
+            legoFigure.leftLeg = leftLeg;
+
+            const rightLeg = createLegoLeg();
+            rightLeg.position.set(0.5, 0.8, 0);
+            figureGroup.add(rightLeg);
+            legoFigure.rightLeg = rightLeg;
+
+            // 添加装饰
+            updateDecorations(figureGroup);
+
+            scene.add(figureGroup);
+            legoFigure.group = figureGroup;
+        }
+
+        function createLegoHead() {
+            const group = new THREE.Group();
+
+            // 主体
+            const headGeometry = new THREE.BoxGeometry(2, 2.2, 2);
+            const headMaterial = new THREE.MeshStandardMaterial({
+                color: currentColors.skin,
+                roughness: 0.3,
+                metalness: 0.1
+            });
+            const head = new THREE.Mesh(headGeometry, headMaterial);
+            head.castShadow = true;
+            group.add(head);
+
+            // 顶部凸点
+            const studGeometry = new THREE.CylinderGeometry(0.3, 0.3, 0.2, 16);
+            const studMaterial = new THREE.MeshStandardMaterial({
+                color: currentColors.skin,
+                roughness: 0.3
+            });
+            
+            for (let x = -0.5; x <= 0.5; x += 1) {
+                const stud = new THREE.Mesh(studGeometry, studMaterial);
+                stud.position.set(x, 1.2, 0);
+                group.add(stud);
+            }
+
+            // 眼睛
+            const eyeGeometry = new THREE.CylinderGeometry(0.15, 0.15, 0.1, 16);
+            const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0x000000 });
+            
+            const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            leftEye.rotation.x = Math.PI / 2;
+            leftEye.position.set(-0.5, 0.2, 1);
+            group.add(leftEye);
+
+            const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            rightEye.rotation.x = Math.PI / 2;
+            rightEye.position.set(0.5, 0.2, 1);
+            group.add(rightEye);
+
+            // 嘴巴 (微笑)
+            const mouthShape = new THREE.Shape();
+            mouthShape.moveTo(-0.4, 0);
+            mouthShape.quadraticCurveTo(0, -0.3, 0.4, 0);
+            
+            const mouthGeometry = new THREE.ShapeGeometry(mouthShape);
+            const mouthMaterial = new THREE.MeshStandardMaterial({ color: 0x000000 });
+            const mouth = new THREE.Mesh(mouthGeometry, mouthMaterial);
+            mouth.position.set(0, -0.5, 1.01);
+            group.add(mouth);
+
+            return group;
+        }
+
+        function createLegoTorso() {
+            const group = new THREE.Group();
+
+            // 主体
+            const torsoGeometry = new THREE.BoxGeometry(2.4, 1.8, 1);
+            const torsoMaterial = new THREE.MeshStandardMaterial({
+                color: currentColors.shirt,
+                roughness: 0.3,
+                metalness: 0.1
+            });
+            const torso = new THREE.Mesh(torsoGeometry, torsoMaterial);
+            torso.castShadow = true;
+            group.add(torso);
+
+            // 乐高连接点
+            const connectorGeometry = new THREE.CylinderGeometry(0.2, 0.2, 0.15, 16);
+            const connectorMaterial = new THREE.MeshStandardMaterial({
+                color: currentColors.shirt,
+                roughness: 0.3
+            });
+            
+            for (let x = -0.8; x <= 0.8; x += 0.4) {
+                const connector = new THREE.Mesh(connectorGeometry, connectorMaterial);
+                connector.position.set(x, 0.9, 0);
+                group.add(connector);
+            }
+
+            return group;
+        }
+
+        function createLegoArm() {
+            const group = new THREE.Group();
+
+            // 上臂
+            const upperArmGeometry = new THREE.BoxGeometry(0.5, 1.2, 0.5);
+            const armMaterial = new THREE.MeshStandardMaterial({
+                color: currentColors.skin,
+                roughness: 0.3
+            });
+            const upperArm = new THREE.Mesh(upperArmGeometry, armMaterial);
+            upperArm.position.y = -0.5;
+            upperArm.castShadow = true;
+            group.add(upperArm);
+
+            // 手
+            const handGeometry = new THREE.BoxGeometry(0.45, 0.45, 0.45);
+            const hand = new THREE.Mesh(handGeometry, armMaterial);
+            hand.position.y = -1.2;
+            hand.castShadow = true;
+            group.add(hand);
+
+            return group;
+        }
+
+        function createLegoLeg() {
+            const group = new THREE.Group();
+
+            // 腿部主体
+            const legGeometry = new THREE.BoxGeometry(0.9, 1.6, 0.9);
+            const legMaterial = new THREE.MeshStandardMaterial({
+                color: currentColors.pants,
+                roughness: 0.3,
+                metalness: 0.1
+            });
+            const leg = new THREE.Mesh(legGeometry, legMaterial);
+            leg.castShadow = true;
+            group.add(leg);
+
+            // 脚
+            const footGeometry = new THREE.BoxGeometry(1, 0.3, 1.2);
+            const footMaterial = new THREE.MeshStandardMaterial({
+                color: 0x1a1a1a,
+                roughness: 0.5
+            });
+            const foot = new THREE.Mesh(footGeometry, footMaterial);
+            foot.position.set(0, -0.95, 0.1);
+            foot.castShadow = true;
+            group.add(foot);
+
+            return group;
+        }
+
+        // ==================== 装饰系统 ====================
+        function updateDecorations(figureGroup) {
+            // 移除旧装饰
+            if (legoFigure.hair) {
+                figureGroup.remove(legoFigure.hair);
+            }
+            if (legoFigure.glasses) {
+                figureGroup.remove(legoFigure.glasses);
+            }
+            if (legoFigure.hat) {
+                figureGroup.remove(legoFigure.hat);
+            }
+            if (legoFigure.accessory) {
+                figureGroup.remove(legoFigure.accessory);
+            }
+
+            // 添加发型
+            if (currentDecorations.hair) {
+                const hair = createHair(currentDecorations.hair);
+                hair.position.y = 5.5;
+                figureGroup.add(hair);
+                legoFigure.hair = hair;
+            }
+
+            // 添加眼镜
+            if (currentDecorations.glasses) {
+                const glasses = createGlasses(currentDecorations.glasses);
+                glasses.position.set(0, 4.7, 1.2);
+                figureGroup.add(glasses);
+                legoFigure.glasses = glasses;
+            }
+
+            // 添加帽子
+            if (currentDecorations.hat) {
+                const hat = createHat(currentDecorations.hat);
+                hat.position.y = 5.8;
+                figureGroup.add(hat);
+                legoFigure.hat = hat;
+            }
+
+            // 添加配饰
+            if (currentDecorations.accessory) {
+                const accessory = createAccessory(currentDecorations.accessory);
+                accessory.position.set(0, 3.5, 0.6);
+                figureGroup.add(accessory);
+                legoFigure.accessory = accessory;
+            }
+        }
+
+        function createHair(style) {
+            const group = new THREE.Group();
+            const hairColor = 0x4a3728; // 深棕色头发
+
+            switch(style) {
+                case 'short':
+                    const shortHairGeo = new THREE.BoxGeometry(2.2, 0.5, 2.2);
+                    const shortHairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.7 });
+                    const shortHair = new THREE.Mesh(shortHairGeo, shortHairMat);
+                    shortHair.position.y = 0;
+                    group.add(shortHair);
+                    break;
+
+                case 'long':
+                    const longHairGeo = new THREE.BoxGeometry(2.4, 3, 2.2);
+                    const longHairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.7 });
+                    const longHair = new THREE.Mesh(longHairGeo, longHairMat);
+                    longHair.position.y = -1;
+                    group.add(longHair);
+                    break;
+
+                case 'curly':
+                    for (let i = 0; i < 8; i++) {
+                        const curlGeo = new THREE.SphereGeometry(0.3, 8, 8);
+                        const curlMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.8 });
+                        const curl = new THREE.Mesh(curlGeo, curlMat);
+                        const angle = (i / 8) * Math.PI * 2;
+                        curl.position.set(Math.cos(angle) * 0.8, 0.2, Math.sin(angle) * 0.8);
+                        group.add(curl);
+                    }
+                    break;
+
+                case 'spiky':
+                    for (let i = 0; i < 5; i++) {
+                        const spikeGeo = new THREE.ConeGeometry(0.2, 0.8, 4);
+                        const spikeMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.6 });
+                        const spike = new THREE.Mesh(spikeGeo, spikeMat);
+                        spike.position.set(-0.8 + i * 0.4, 0.3, 0);
+                        spike.rotation.z = (Math.random() - 0.5) * 0.3;
+                        group.add(spike);
+                    }
+                    break;
+
+                case 'bald':
+                    // 光头不需要额外几何体
+                    break;
+            }
+
+            return group;
+        }
+
+        function createGlasses(style) {
+            const group = new THREE.Group();
+            const frameColor = 0x1a1a1a;
+
+            switch(style) {
+                case 'round':
+                    const roundFrameGeo = new THREE.TorusGeometry(0.35, 0.05, 8, 16);
+                    const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.3 });
+                    
+                    const leftRound = new THREE.Mesh(roundFrameGeo, frameMat);
+                    leftRound.position.set(-0.5, 0, 0);
+                    group.add(leftRound);
+
+                    const rightRound = new THREE.Mesh(roundFrameGeo, frameMat);
+                    rightRound.position.set(0.5, 0, 0);
+                    group.add(rightRound);
+
+                    // 镜片
+                    const lensGeo = new THREE.CircleGeometry(0.33, 16);
+                    const lensMat = new THREE.MeshStandardMaterial({ color: 0x87ceeb, transparent: true, opacity: 0.3 });
+                    
+                    const leftLens = new THREE.Mesh(lensGeo, lensMat);
+                    leftLens.position.set(-0.5, 0, -0.02);
+                    group.add(leftLens);
+
+                    const rightLens = new THREE.Mesh(lensGeo, lensMat);
+                    rightLens.position.set(0.5, 0, -0.02);
+                    group.add(rightLens);
+
+                    // 鼻梁
+                    const bridgeGeo = new THREE.BoxGeometry(0.3, 0.05, 0.05);
+                    const bridge = new THREE.Mesh(bridgeGeo, frameMat);
+                    bridge.position.set(0, 0, 0);
+                    group.add(bridge);
+                    break;
+
+                case 'square':
+                    const squareFrameGeo = new THREE.BoxGeometry(0.6, 0.4, 0.05);
+                    const squareMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.3 });
+                    
+                    const leftSquare = new THREE.Mesh(squareFrameGeo, squareMat);
+                    leftSquare.position.set(-0.5, 0, 0);
+                    group.add(leftSquare);
+
+                    const rightSquare = new THREE.Mesh(squareFrameGeo, squareMat);
+                    rightSquare.position.set(0.5, 0, 0);
+                    group.add(rightSquare);
+                    break;
+
+                case 'aviator':
+                    const aviatorShape = new THREE.Shape();
+                    aviatorShape.moveTo(-0.3, -0.2);
+                    aviatorShape.quadraticCurveTo(-0.4, 0, -0.3, 0.2);
+                    aviatorShape.quadraticCurveTo(0, 0.3, 0.3, 0.2);
+                    aviatorShape.quadraticCurveTo(0.4, 0, 0.3, -0.2);
+                    aviatorShape.quadraticCurveTo(0, -0.3, -0.3, -0.2);
+
+                    const aviatorGeo = new THREE.ShapeGeometry(aviatorShape);
+                    const aviatorMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.4, metalness: 0.6 });
+                    
+                    const leftAviator = new THREE.Mesh(aviatorGeo, aviatorMat);
+                    leftAviator.position.set(-0.5, 0, 0);
+                    group.add(leftAviator);
+
+                    const rightAviator = new THREE.Mesh(aviatorGeo, aviatorMat);
+                    rightAviator.position.set(0.5, 0, 0);
+                    group.add(rightAviator);
+                    break;
+
+                case 'cyber':
+                    const visorGeo = new THREE.BoxGeometry(2, 0.5, 0.1);
+                    const visorMat = new THREE.MeshStandardMaterial({ 
+                        color: 0x00ffff, 
+                        emissive: 0x00ffff,
+                        emissiveIntensity: 0.5,
+                        transparent: true,
+                        opacity: 0.7
+                    });
+                    const visor = new THREE.Mesh(visorGeo, visorMat);
+                    visor.position.set(0, 0, 0.1);
+                    group.add(visor);
+                    break;
+            }
+
+            return group;
+        }
+
+        function createHat(style) {
+            const group = new THREE.Group();
+
+            switch(style) {
+                case 'cap':
+                    const capGeo = new THREE.SphereGeometry(1.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+                    const capMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.7 });
+                    const cap = new THREE.Mesh(capGeo, capMat);
+                    cap.position.y = -0.3;
+                    group.add(cap);
+
+                    // 帽檐
+                    const brimGeo = new THREE.CylinderGeometry(1.3, 1.3, 0.1, 16, 1, false, 0, Math.PI);
+                    const brim = new THREE.Mesh(brimGeo, capMat);
+                    brim.rotation.x = Math.PI / 2;
+                    brim.position.set(0, -0.3, 0.8);
+                    group.add(brim);
+                    break;
+
+                case 'tophat':
+                    const topGeo = new THREE.CylinderGeometry(0.8, 0.8, 1.5, 16);
+                    const topMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.3 });
+                    const top = new THREE.Mesh(topGeo, topMat);
+                    top.position.y = 0.75;
+                    group.add(top);
+
+                    const brimTopGeo = new THREE.CylinderGeometry(1.2, 1.2, 0.1, 16);
+                    const brimTop = new THREE.Mesh(brimTopGeo, topMat);
+                    group.add(brimTop);
+                    break;
+
+                case 'crown':
+                    const crownBaseGeo = new THREE.CylinderGeometry(0.8, 1, 0.5, 16);
+                    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffd700, roughness: 0.2, metalness: 0.8 });
+                    const crownBase = new THREE.Mesh(crownBaseGeo, crownMat);
+                    group.add(crownBase);
+
+                    // 皇冠尖
+                    for (let i = 0; i < 5; i++) {
+                        const pointGeo = new THREE.ConeGeometry(0.15, 0.4, 4);
+                        const point = new THREE.Mesh(pointGeo, crownMat);
+                        const angle = (i / 5) * Math.PI * 2;
+                        point.position.set(Math.cos(angle) * 0.6, 0.45, Math.sin(angle) * 0.6);
+                        group.add(point);
+                    }
+                    break;
+
+                case 'helmet':
+                    const helmetGeo = new THREE.SphereGeometry(1.2, 16, 12);
+                    const helmetMat = new THREE.MeshStandardMaterial({ color: 0xe74c3c, roughness: 0.4, metalness: 0.3 });
+                    const helmet = new THREE.Mesh(helmetGeo, helmetMat);
+                    helmet.scale.y = 0.8;
+                    helmet.position.y = -0.1;
+                    group.add(helmet);
+
+                    // 面罩
+                    const visorHelmetGeo = new THREE.BoxGeometry(1.8, 0.6, 0.1);
+                    const visorHelmetMat = new THREE.MeshStandardMaterial({ 
+                        color: 0x333333, 
+                        transparent: true, 
+                        opacity: 0.8 
+                    });
+                    const visorHelmet = new THREE.Mesh(visorHelmetGeo, visorHelmetMat);
+                    visorHelmet.position.set(0, -0.3, 1);
+                    group.add(visorHelmet);
+                    break;
+            }
+
+            return group;
+        }
+
+        function createAccessory(style) {
+            const group = new THREE.Group();
+
+            switch(style) {
+                case 'necklace':
+                    const necklaceGeo = new THREE.TorusGeometry(0.6, 0.05, 8, 32, Math.PI);
+                    const necklaceMat = new THREE.MeshStandardMaterial({ color: 0xffd700, roughness: 0.2, metalness: 0.8 });
+                    const necklace = new THREE.Mesh(necklaceGeo, necklaceMat);
+                    necklace.rotation.x = Math.PI / 2;
+                    necklace.rotation.z = Math.PI;
+                    group.add(necklace);
+
+                    // 吊坠
+                    const pendantGeo = new THREE.OctahedronGeometry(0.15);
+                    const pendant = new THREE.Mesh(pendantGeo, necklaceMat);
+                    pendant.position.set(0, -0.6, 0);
+                    group.add(pendant);
+                    break;
+
+                case 'tie':
+                    const knotGeo = new THREE.BoxGeometry(0.2, 0.2, 0.1);
+                    const tieMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.5 });
+                    const knot = new THREE.Mesh(knotGeo, tieMat);
+                    knot.position.y = 0.1;
+                    group.add(knot);
+
+                    const tieGeo = new THREE.BoxGeometry(0.3, 0.8, 0.08);
+                    const tie = new THREE.Mesh(tieGeo, tieMat);
+                    tie.position.y = -0.35;
+                    group.add(tie);
+                    break;
+
+                case 'scarf':
+                    const scarfGeo = new THREE.BoxGeometry(2, 0.3, 0.2);
+                    const scarfMat = new THREE.MeshStandardMaterial({ color: 0xe74c3c, roughness: 0.8 });
+                    const scarf = new THREE.Mesh(scarfGeo, scarfMat);
+                    group.add(scarf);
+
+                    const scarfEndGeo = new THREE.BoxGeometry(0.4, 0.8, 0.15);
+                    const scarfEnd = new THREE.Mesh(scarfEndGeo, scarfMat);
+                    scarfEnd.position.set(0.8, -0.5, 0.1);
+                    group.add(scarfEnd);
+                    break;
+
+                case 'backpack':
+                    const packGeo = new THREE.BoxGeometry(1.2, 1.4, 0.6);
+                    const packMat = new THREE.MeshStandardMaterial({ color: 0x3498db, roughness: 0.6 });
+                    const pack = new THREE.Mesh(packGeo, packMat);
+                    pack.position.z = -0.5;
+                    group.add(pack);
+
+                    // 背包口袋
+                    const pocketGeo = new THREE.BoxGeometry(0.8, 0.5, 0.1);
+                    const pocketMat = new THREE.MeshStandardMaterial({ color: 0x2980b9, roughness: 0.6 });
+                    const pocket = new THREE.Mesh(pocketGeo, pocketMat);
+                    pocket.position.set(0, -0.2, -0.21);
+                    group.add(pocket);
+                    break;
+            }
+
+            return group;
+        }
+
+        // ==================== UI 初始化 ====================
+        function initColorPickers() {
+            createColorGrid('skinColors', colors.skin, 'skin');
+            createColorGrid('shirtColors', colors.shirt, 'shirt');
+            createColorGrid('pantsColors', colors.pants, 'pants');
+        }
+
+        function createColorGrid(containerId, colorArray, type) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+
+            colorArray.forEach(color => {
+                const colorOption = document.createElement('div');
+                colorOption.className = 'color-option';
+                colorOption.style.backgroundColor = color;
+                
+                if (currentColors[type] === color) {
+                    colorOption.classList.add('selected');
+                }
+
+                colorOption.addEventListener('click', () => {
+                    // 移除同类型其他选中
+                    container.querySelectorAll('.color-option').forEach(opt => {
+                        opt.classList.remove('selected');
+                    });
+                    colorOption.classList.add('selected');
+                    
+                    // 更新颜色
+                    currentColors[type] = color;
+                    updateFigureColors();
+                });
+
+                container.appendChild(colorOption);
+            });
+        }
+
+        function initDecorationPickers() {
+            createDecorationGrid('hairStyles', decorations.hair, 'hair');
+            createDecorationGrid('glassesStyles', decorations.glasses, 'glasses');
+            createDecorationGrid('hatStyles', decorations.hat, 'hat');
+            createDecorationGrid('accessoryStyles', decorations.accessory, 'accessory');
+        }
+
+        function createDecorationGrid(containerId, items, type) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+
+            items.forEach(item => {
+                const decorationItem = document.createElement('div');
+                decorationItem.className = 'decoration-item';
+                decorationItem.innerHTML = `
+                    <div class="decoration-icon">${item.icon}</div>
+                    <div class="decoration-name">${item.name}</div>
+                `;
+
+                if (currentDecorations[type] === item.id) {
+                    decorationItem.classList.add('selected');
+                }
+
+                decorationItem.addEventListener('click', () => {
+                    container.querySelectorAll('.decoration-item').forEach(opt => {
+                        opt.classList.remove('selected');
+                    });
+                    decorationItem.classList.add('selected');
+                    
+                    currentDecorations[type] = item.id;
+                    updateDecorations(legoFigure.group);
+                });
+
+                container.appendChild(decorationItem);
+            });
+        }
+
+        // ==================== 图片上传 ====================
+        function initUploadArea() {
+            const uploadArea = document.getElementById('uploadArea');
+            const fileInput = document.getElementById('fileInput');
+
+            uploadArea.addEventListener('click', () => fileInput.click());
+
+            uploadArea.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                uploadArea.classList.add('dragover');
+            });
+
+            uploadArea.addEventListener('dragleave', () => {
+                uploadArea.classList.remove('dragover');
+            });
+
+            uploadArea.addEventListener('drop', (e) => {
+                e.preventDefault();
+                uploadArea.classList.remove('dragover');
+                const files = e.dataTransfer.files;
+                if (files.length > 0) {
+                    handleFile(files[0]);
+                }
+            });
+
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files.length > 0) {
+                    handleFile(e.target.files[0]);
+                }
+            });
+        }
+
+        function handleFile(file) {
+            if (!file.type.startsWith('image/')) {
+                showStatus('请上传图片文件', 'error');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = document.createElement('img');
+                img.src = e.target.result;
+                
+                const previewContainer = document.getElementById('previewContainer');
+                previewContainer.innerHTML = '';
+                previewContainer.appendChild(img);
+
+                showStatus('图片上传成功，正在分析...', 'loading');
+                
+                // 分析图片并提取特征
+                analyzeImage(e.target.result);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function analyzeImage(imageData) {
+            try {
+                showStatus('正在分析图片特征...', 'loading');
+                
+                // 创建图片元素用于分析
+                const img = new Image();
+                img.src = imageData;
+                
+                await new Promise((resolve) => {
+                    img.onload = resolve;
+                });
+
+                // 简单的颜色分析
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                canvas.width = 100;
+                canvas.height = 100;
+                ctx.drawImage(img, 0, 0, 100, 100);
+                
+                const imageDataObj = ctx.getImageData(0, 0, 100, 100);
+                const data = imageDataObj.data;
+                
+                // 计算平均颜色
+                let r = 0, g = 0, b = 0;
+                const skinPixels = [];
+                
+                for (let i = 0; i < data.length; i += 4) {
+                    const pixelR = data[i];
+                    const pixelG = data[i + 1];
+                    const pixelB = data[i + 2];
+                    
+                    // 检测肤色范围
+                    if (pixelR > 95 && pixelG > 40 && pixelB > 20 &&
+                        pixelR > pixelG && pixelR > pixelB &&
+                        Math.abs(pixelR - pixelG) > 15 &&
+                        pixelR - pixelB > 15) {
+                        skinPixels.push({ r: pixelR, g: pixelG, b: pixelB });
+                    }
+                    
+                    r += pixelR;
+                    g += pixelG;
+                    b += pixelB;
+                }
+                
+                const pixelCount = data.length / 4;
+                r = Math.round(r / pixelCount);
+                g = Math.round(g / pixelCount);
+                b = Math.round(b / pixelCount);
+                
+                // 根据主色调设置衣服颜色
+                const dominantColor = rgbToHex(r, g, b);
+                
+                // 如果检测到肤色，设置合适的肤色
+                if (skinPixels.length > 100) {
+                    let avgSkinR = 0, avgSkinG = 0, avgSkinB = 0;
+                    skinPixels.forEach(p => {
+                        avgSkinR += p.r;
+                        avgSkinG += p.g;
+                        avgSkinB += p.b;
+                    });
+                    avgSkinR = Math.round(avgSkinR / skinPixels.length);
+                    avgSkinG = Math.round(avgSkinG / skinPixels.length);
+                    avgSkinB = Math.round(avgSkinB / skinPixels.length);
+                    
+                    const skinHex = rgbToHex(avgSkinR, avgSkinG, avgSkinB);
+                    currentColors.skin = findClosestColor(skinHex, colors.skin);
+                }
+                
+                // 设置衣服颜色
+                currentColors.shirt = findClosestColor(dominantColor, colors.shirt);
+                
+                updateFigureColors();
+                updateColorSelection();
+                
+                showStatus('图片分析完成！已根据图片调整颜色', 'success');
+                
+            } catch (error) {
+                console.error('图片分析错误:', error);
+                showStatus('图片分析完成，使用默认设置', 'success');
+            }
+        }
+
+        function rgbToHex(r, g, b) {
+            return '#' + [r, g, b].map(x => {
+                const hex = x.toString(16);
+                return hex.length === 1 ? '0' + hex : hex;
+            }).join('');
+        }
+
+        function findClosestColor(hex, colorArray) {
+            let minDistance = Infinity;
+            let closest = colorArray[0];
+            
+            const target = hexToRgb(hex);
+            
+            colorArray.forEach(color => {
+                const current = hexToRgb(color);
+                const distance = Math.sqrt(
+                    Math.pow(target.r - current.r, 2) +
+                    Math.pow(target.g - current.g, 2) +
+                    Math.pow(target.b - current.b, 2)
+                );
+                
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    closest = color;
+                }
+            });
+            
+            return closest;
+        }
+
+        function hexToRgb(hex) {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? {
+                r: parseInt(result[1], 16),
+                g: parseInt(result[2], 16),
+                b: parseInt(result[3], 16)
+            } : { r: 0, g: 0, b: 0 };
+        }
+
+        function showStatus(message, type) {
+            const statusBar = document.getElementById('statusBar');
+            statusBar.textContent = message;
+            statusBar.className = 'status-bar status-' + type;
+            statusBar.style.display = 'block';
+        }
+
+        // ==================== 更新函数 ====================
+        function updateFigureColors() {
+            if (legoFigure.head) {
+                legoFigure.head.traverse((child) => {
+                    if (child instanceof THREE.Mesh) {
+                        if (child.material.color && child.geometry.type === 'BoxGeometry') {
+                            // 只更新头部主体颜色
+                            if (child.geometry.parameters.width === 2) {
+                                child.material.color.setStyle(currentColors.skin);
+                            }
+                        }
+                    }
+                });
+            }
+
+            if (legoFigure.torso) {
+                legoFigure.torso.traverse((child) => {
+                    if (child instanceof THREE.Mesh && child.material) {
+                        child.material.color.setStyle(currentColors.shirt);
+                    }
+                });
+            }
+
+            if (legoFigure.leftLeg) {
+                legoFigure.leftLeg.traverse((child) => {
+                    if (child instanceof THREE.Mesh && child.material) {
+                        if (child.geometry.parameters.width !== 1) { // 不是脚
+                            child.material.color.setStyle(currentColors.pants);
+                        }
+                    }
+                });
+            }
+
+            if (legoFigure.rightLeg) {
+                legoFigure.rightLeg.traverse((child) => {
+                    if (child instanceof THREE.Mesh && child.material) {
+                        if (child.geometry.parameters.width !== 1) {
+                            child.material.color.setStyle(currentColors.pants);
+                        }
+                    }
+                });
+            }
+        }
+
+        function updateColorSelection() {
+            // 更新UI选中状态
+            ['skin', 'shirt', 'pants'].forEach(type => {
+                const containerId = type + 'Colors';
+                const container = document.getElementById(containerId);
+                container.querySelectorAll('.color-option').forEach(opt => {
+                    opt.classList.remove('selected');
+                    if (opt.style.backgroundColor === currentColors[type] || 
+                        rgbToHexFromStyle(opt.style.backgroundColor) === currentColors[type]) {
+                        opt.classList.add('selected');
+                    }
+                });
+            });
+        }
+
+        function rgbToHexFromStyle(style) {
+            const rgb = style.match(/\d+/g);
+            if (rgb && rgb.length >= 3) {
+                return rgbToHex(parseInt(rgb[0]), parseInt(rgb[1]), parseInt(rgb[2]));
+            }
+            return style;
+        }
+
+        // ==================== 控制函数 ====================
+        function resetRotation() {
+            camera.position.set(0, 5, 15);
+            controls.reset();
+        }
+
+        function randomize() {
+            // 随机颜色
+            currentColors.skin = colors.skin[Math.floor(Math.random() * colors.skin.length)];
+            currentColors.shirt = colors.shirt[Math.floor(Math.random() * colors.shirt.length)];
+            currentColors.pants = colors.pants[Math.floor(Math.random() * colors.pants.length)];
+            
+            // 随机装饰
+            const randomHair = decorations.hair[Math.floor(Math.random() * decorations.hair.length)];
+            const randomGlasses = decorations.glasses[Math.floor(Math.random() * decorations.glasses.length)];
+            const randomHat = decorations.hat[Math.floor(Math.random() * decorations.hat.length)];
+            const randomAccessory = decorations.accessory[Math.floor(Math.random() * decorations.accessory.length)];
+            
+            currentDecorations.hair = randomHair.id;
+            currentDecorations.glasses = randomGlasses.id;
+            currentDecorations.hat = randomHat.id;
+            currentDecorations.accessory = randomAccessory.id;
+            
+            // 更新UI
+            updateColorSelection();
+            initDecorationPickers();
+            
+            // 重新创建模型
+            createLegoFigure();
+        }
+
+        function exportSTL() {
+            if (!legoFigure.group) {
+                showStatus('没有可导出的模型', 'error');
+                return;
+            }
+
+            showStatus('正在生成STL文件...', 'loading');
+
+            try {
+                const exporter = new THREE.STLExporter();
+                const stlString = exporter.parse(legoFigure.group, { binary: false });
+                
+                // 创建下载链接
+                const blob = new Blob([stlString], { type: 'application/octet-stream' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = 'lego-figure-' + Date.now() + '.stl';
+                link.click();
+                
+                URL.revokeObjectURL(link.href);
+                showStatus('STL文件导出成功！可以用于3D打印', 'success');
+            } catch (error) {
+                console.error('导出错误:', error);
+                showStatus('导出失败，请重试', 'error');
+            }
+        }
+
+        // ==================== 启动 ====================
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
